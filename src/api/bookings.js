@@ -4,26 +4,37 @@ export async function checkOverlap(startTime, endTime) {
   // Overlap condition:
   // Existing start time is BEFORE the new end time
   // AND Existing end time is AFTER the new start time
-  // This allows zero buffer (exact boundary match is okay).
   const { data, error } = await supabase
     .from('bookings')
-    .select('id')
+    .select('id, start_time, end_time, customer_name')
     .eq('status', 'CONFIRMED')
     .lt('start_time', endTime)
-    .gt('end_time', startTime);
+    .gt('end_time', startTime)
+    .order('end_time', { ascending: false })
+    .limit(1);
 
   if (error) {
     throw new Error('Failed to check for conflicting bookings: ' + error.message);
   }
 
-  return data && data.length > 0;
+  if (data && data.length > 0) {
+    const overlap = data[0];
+    const startStr = new Date(overlap.start_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+    const endStr = new Date(overlap.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+    return { 
+      hasOverlap: true, 
+      error: `OVERLAP: Already booked from ${startStr} to ${endStr}`
+    };
+  }
+
+  return { hasOverlap: false, error: null };
 }
 
 export async function createBooking(bookingData) {
-  const isOverlapping = await checkOverlap(bookingData.start_time, bookingData.end_time);
+  const overlap = await checkOverlap(bookingData.start_time, bookingData.end_time);
   
-  if (isOverlapping) {
-    throw new Error('Time Slot Unavailable');
+  if (overlap.hasOverlap) {
+    throw new Error(overlap.error);
   }
 
   const { data, error } = await supabase
